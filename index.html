@@ -130,7 +130,7 @@ fieldset{border:0;padding:0;margin:14px 0 0;display:grid;gap:6px}legend{font-wei
     <fieldset><legend>Auto best part</legend>
       <label class="sw" style="margin:0"><input type="checkbox" id="best"> Automatically find and play the best part of each song (YouTube too)</label>
       <div class="seg" id="blen"><label><input type="radio" name="blen" value="30">30 sec</label><label><input type="radio" name="blen" value="60" checked>1 min</label><label><input type="radio" name="blen" value="120">2 min</label></div>
-      <p class="note">For music files it finds the most energetic stretch, usually the chorus or the drop, and mixes from best part to best part. For YouTube songs it uses the main part that fans have marked on YouTube (most popular songs have one). If nobody has, it guesses about a quarter of the way into the music. Fix any guess with the ✂ button or the Set start and Set end buttons.</p>
+      <p class="note">For music files it finds the most energetic stretch, usually the chorus or the drop, and mixes from best part to best part. For YouTube songs it uses the part people replay the most on YouTube (the same "most replayed" graph you see on the progress bar). If a song doesn't have that, it uses the part fans marked, and if nobody has, it guesses about a quarter of the way into the music. Fix any guess with the ✂ button or the Set start and Set end buttons.</p>
     </fieldset>
     <label class="sw"><input type="checkbox" id="glide" checked> Ease each song back to its own speed after the mix</label>
   </div>
@@ -208,7 +208,15 @@ function bestPart(t,sec){
   return{a:Math.max(0,t.offset+(bi-mb)*barSec),b:Math.min(t.tail||1e9,t.offset+(bi+wn+mb)*barSec),peak:t.offset+bi*barSec};
 }
 /* YouTube: use the community highlight (SponsorBlock) when someone has marked one, else a guess */
+const HEAT='https://dj-mixer-pied.vercel.app/api/heat';
+async function ytHeat(t){
+  if(t.heat!==undefined)return;t.heat=null;
+  try{const r=await fetch(HEAT+'?v='+t.vid,{signal:AbortSignal.timeout(12000)});if(!r.ok)return;
+    const j=await r.json();if(j&&j.peak!=null){t.heat=j;if(!t.ytDur&&j.dur)t.ytDur=j.dur}
+  }catch(e){}finally{D.forEach(renderDeck);renderQueue()}
+}
 async function ytInfo(t){
+  ytHeat(t);
   if(t.sb!==undefined)return;t.sb=null;
   try{const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t.vid)))].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,4);
     const r=await fetch('https://sponsor.ajay.app/api/skipSegments/'+h+'?categories='+encodeURIComponent('["poi_highlight","music_offtopic"]'),{signal:AbortSignal.timeout(8000)});
@@ -221,11 +229,13 @@ function ytPart(t){
   const du=t.ytDur||0;if(du&&du<60)return null;
   let ms=0,me=du||0;if(t.sb)for(const o of t.sb.off){if(o.a<5)ms=Math.max(ms,o.b);else if(du&&o.b>du-8)me=Math.min(me,o.a)}
   let pk,src='guess';const hl=t.sb&&t.sb.hl;
-  if(hl!=null&&hl>ms+8&&(!me||hl<me-20)){pk=hl;src='marked'}
+  const rp=t.heat&&t.heat.peak;
+  if(rp!=null&&rp>ms+5&&(!me||rp<me-15)){pk=rp;src='replayed'}
+  else if(hl!=null&&hl>ms+8&&(!me||hl<me-20)){pk=hl;src='marked'}
   else pk=du?Math.max(ms+20,Math.min(ms+0.25*((me||du)-ms),(me||du)-S.bestLen-10)):ms+45;
   return{a:Math.max(ms,pk-8),b:me?Math.min(me,pk+S.bestLen+8):null,peak:pk,src};
 }
-function region(t){const r=S.best?(t.kind==='yt'?ytPart(t):bestPart(t,S.bestLen)):null;const a=t.cutIn!=null?t.cutIn:r?r.a:null;return{a,b:t.cutOut!=null?t.cutOut:r?r.b:null,peak:t.cutIn!=null?t.cutIn:r?r.peak:null,auto:!!r&&t.cutIn==null&&t.cutOut==null,guess:!!r&&t.kind==='yt'&&r.src==='guess',marked:!!r&&r.src==='marked'}}
+function region(t){const r=S.best?(t.kind==='yt'?ytPart(t):bestPart(t,S.bestLen)):null;const a=t.cutIn!=null?t.cutIn:r?r.a:null;return{a,b:t.cutOut!=null?t.cutOut:r?r.b:null,peak:t.cutIn!=null?t.cutIn:r?r.peak:null,auto:!!r&&t.cutIn==null&&t.cutOut==null,guess:!!r&&t.kind==='yt'&&r.src==='guess',marked:!!r&&r.src==='marked',replayed:!!r&&r.src==='replayed'}}
 const parseT=v=>{v=String(v).trim();if(!v)return null;const p=v.split(':').map(Number);if(p.some(isNaN))return NaN;return p.reduce((a,x)=>a*60+x,0)};
 /* sample songs, synthesised in the browser */
 async function makeDemo(sp){
@@ -538,7 +548,7 @@ function renderDeck(d){
   u.r.classList.toggle('isyt',d.kind==='yt');u.c.classList.toggle('off',d.kind==='yt');
   u.nm.textContent=t?t.name:'Empty deck';
   u.mt.textContent=!t?'Load a song from the queue':d.loading?'Getting it ready…':d.kind==='yt'?'YouTube':(t.bpm?`Found ${t.bpm} BPM`:'Beat not found')+(Math.abs(d.rate-1)>0.0005?' · speed matched':'')+(t.kind==='demo'?' · sample':'');
-  {const pt=u.r.querySelector('.pt'),r=t&&!d.loading?region(t):null;if(pt)pt.textContent=!t||d.loading?'':!r||(r.peak==null&&r.a==null)?'Plays from the start':`Main part at ${fmt(r.peak!=null?r.peak:r.a)} · ${r.marked?'marked by fans on YouTube':r.guess?'a guess (no fan mark for this song)':r.auto?'found in the music':'set by you'}`}
+  {const pt=u.r.querySelector('.pt'),r=t&&!d.loading?region(t):null;if(pt)pt.textContent=!t||d.loading?'':!r||(r.peak==null&&r.a==null)?'Plays from the start':`Main part at ${fmt(r.peak!=null?r.peak:r.a)} · ${r.replayed?'most replayed part on YouTube':r.marked?'marked by fans on YouTube':r.guess?'a guess (no fan mark for this song)':r.auto?'found in the music':'set by you'}`}
   if(false){const r=region(t);if(r.a!=null||r.b!=null)u.mt.textContent+=` · ${r.marked?'main part (from fans)':r.guess?'main part (guess)':r.auto?'best part':'part'} ${fmt(r.a||0)}–${r.b!=null?fmt(r.b):'end'}`}
   syncUI(d);
 }
@@ -559,7 +569,7 @@ function renderQueue(){
   ql.innerHTML=Q.map((t,i)=>{
     const dk=D.find(d=>d.track===t),on=dk&&dk.playing;
     const st=t.status==='err'?'Couldn\'t play this one':t.status==='loading'?'Getting it ready…':on?`Playing on deck ${'AB'[dk.i]}`:t===nx?'Up next'+(dk?` · loaded on deck ${'AB'[dk.i]}`:''):t.played?'Played':dk?`Loaded on deck ${'AB'[dk.i]}`:'';
-    const rg=region(t),pt=rg.a!=null||rg.b!=null?`${rg.marked?'Main part (from fans)':rg.guess?'Main part (guess)':rg.auto?'Best part':'Part'} ${fmt(rg.a||0)}–${rg.b!=null?fmt(rg.b):'end'}`:'';
+    const rg=region(t),pt=rg.a!=null||rg.b!=null?`${rg.replayed?'Main part (most replayed)':rg.marked?'Main part (from fans)':rg.guess?'Main part (guess)':rg.auto?'Best part':'Part'} ${fmt(rg.a||0)}–${rg.b!=null?fmt(rg.b):'end'}`:'';
     const meta=[t.kind==='yt'?'YouTube':t.kind==='demo'?'Sample song':'Music file',t.bpm?t.bpm+' BPM':'',pt,st].filter(Boolean).join(' · ');
     const cls=t.status==='err'?'err':on?'on':t===nx?'next':t.played?'played':'';
     return`<li class="qi ${cls}" data-id="${t.id}"><span class="n">${i+1}</span><div><b>${esc(t.name)}</b><small>${esc(meta)}</small></div><div class="qb"><button data-a="up" aria-label="Move up">↑</button><button data-a="dn" aria-label="Move down">↓</button><button data-a="part" aria-label="Choose which part plays" title="Choose which part plays">✂</button><button data-a="0" class="la" aria-label="Load on deck A">A</button><button data-a="1" class="lb" aria-label="Load on deck B">B</button><button data-a="rm" aria-label="Remove">✕</button></div></li>`}).join('');

@@ -19,17 +19,17 @@ function parseMarkers(text) {
 function findPeak(mk) {
   const n = mk.length, lo = Math.floor(n * 0.06), hi = Math.ceil(n * 0.95);
   let best = -1, bi = lo;
-  for (let k = lo; k < hi - 3; k++) {
-    const s = mk[k][1] + mk[k + 1][1] + mk[k + 2][1] + mk[k + 3][1];
+  for (let k = lo; k < hi - 2; k++) {
+    const s = mk[k][1] + mk[k + 1][1] + mk[k + 2][1];
     if (s > best) { best = s; bi = k; }
   }
-  const top = Math.max(mk[bi][1], mk[bi + 1][1], mk[bi + 2][1], mk[bi + 3][1]);
-  let k = bi;
-  while (k > lo && mk[k - 1][1] >= top * 0.75) k--;
+  const top = Math.max(mk[bi][1], mk[bi + 1][1], mk[bi + 2][1]);
+  let k = bi, steps = 0;
+  while (k > lo && steps < 4 && mk[k - 1][1] >= top * 0.9) { k--; steps++; }
   return mk[k][0];
 }
 
-module.exports = async (req, res) => {
+const handler = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Content-Type', 'application/json');
   const v = String((req.query && req.query.v) || '');
@@ -43,7 +43,7 @@ module.exports = async (req, res) => {
     const mk = parseMarkers(t);
     res.setHeader('Cache-Control', 's-maxage=604800, stale-while-revalidate=86400');
     res.end(JSON.stringify({
-      v, dur: durM ? +durM[1] : null,
+      v, dur: durM ? +durM[1] : mk ? Math.round(mk[mk.length - 1][0] + mk[mk.length - 1][2]) : null,
       peak: mk ? findPeak(mk) : null,
       markers: mk ? mk.map(x => [Math.round(x[0] * 10) / 10, Math.round(x[1] * 1000) / 1000]) : null,
     }));
@@ -52,3 +52,6 @@ module.exports = async (req, res) => {
     res.end(JSON.stringify({ error: 'fetch failed' }));
   }
 };
+
+module.exports = handler;
+module.exports.findPeak = findPeak;
