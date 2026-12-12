@@ -98,7 +98,7 @@ fieldset{border:0;padding:0;margin:14px 0 0;display:grid;gap:6px}legend{font-wei
 <body>
 <header class="top">
   <div><h1>DJ mixer</h1><p>Line up songs, press start, and it blends each one into the next.</p></div>
-  <div class="hdb"><button class="bang" id="bang" aria-pressed="false"><b>Bangers mode</b><span id="bangs">Off</span></button><button class="go" id="go">Start the mix</button></div>
+  <div class="hdb"><button class="bang" id="bang" aria-pressed="false"><b>Bangers mode</b><span id="bangs">Off</span></button><button class="bang" id="sync" aria-pressed="false" title="Lets the mixer hear its own sound so it can line up the beats of YouTube songs"><b>Beat sync</b><span id="syncs">Off</span></button><button class="bang" id="grv" aria-pressed="false" title="A steady house beat under the songs, locked to their beat"><b>House beat</b><span id="grvs">Off</span></button><button class="go" id="go">Start the mix</button></div>
 </header>
 <div class="now" aria-live="polite"><div id="st">Three sample songs are queued so you can hear a mix right away. Add your own below.</div><div class="bar"><i id="tp"></i></div></div>
 <main class="rig" id="rig"></main>
@@ -109,7 +109,7 @@ fieldset{border:0;padding:0;margin:14px 0 0;display:grid;gap:6px}legend{font-wei
       <label class="btn primary">Add music files<input type="file" id="fi" accept="audio/*" multiple hidden></label>
       <form id="ytf"><input id="yti" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off"><button>Add</button></form>
     </div>
-    <p class="note" id="ytnote" style="margin-top:8px">Music files get the full DJ treatment (beat matching, bass swap, filters). YouTube songs blend by volume only.</p>
+    <p class="note" id="ytnote" style="margin-top:8px">For YouTube songs, turn on <b>Beat sync</b> at the top. Your browser asks to share this tab: pick this tab and press Share. The mixer then listens to its own sound to learn each song's beat, so it can match the speeds and switch exactly on the beat. Nothing is recorded or sent anywhere.</p>
     <div id="pb" class="pbox" hidden><b id="pbn"></b><p class="note">Type times like 1:05. Leave one empty to use the song's own start or end.</p>
       <form id="pbf" class="pbr"><label>Start <input id="pbs" placeholder="0:45" inputmode="numeric"></label><label>End <input id="pbe" placeholder="2:10" inputmode="numeric"></label><button class="btn primary">Save part</button><button type="button" id="pbc">Use whole song</button><button type="button" id="pbx">Close</button></form></div>
     <ol id="ql"></ol>
@@ -142,7 +142,7 @@ const $=(s,r=document)=>r.querySelector(s);
 const fmt=s=>{if(!isFinite(s)||s<0)s=0;const m=Math.floor(s/60),x=Math.floor(s%60);return m+':'+String(x).padStart(2,'0')};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ctx=null,master=null,out=null,X=0,T=null,uid=0,lastTick=0;
-const S={auto:true,style:'drop',beats:32,glide:true,best:true,bestLen:60,bang:true};
+const S={auto:true,style:'drop',beats:32,glide:true,best:true,bestLen:60,bang:true,groove:true};
 try{Object.assign(S,JSON.parse(localStorage.getItem('djmix.v4')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('djmix.v4',JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3800)};
@@ -283,7 +283,7 @@ function ac(){
   if(ctx.state==='suspended')ctx.resume();
   return ctx;
 }
-const xg=d=>(d.i===0?Math.cos(X*Math.PI/2):Math.sin(X*Math.PI/2))*(d.gate==null?1:d.gate);
+const xg=d=>d.ov!=null?d.ov:(d.i===0?Math.cos(X*Math.PI/2):Math.sin(X*Math.PI/2))*(d.gate==null?1:d.gate);
 function setP(p,v,now){const t=ctx.currentTime;if(now){p.cancelScheduledValues(t);p.setValueAtTime(v,t)}else p.setTargetAtTime(v,t,0.02)}
 function applyMix(d,now){
   if(d.kind==='yt'&&d.yt&&d.ytReady){const v=Math.round(Math.max(0,Math.min(1,xg(d)*d.vol/0.9))*100);if(v!==d.lastVol){d.lastVol=v;try{d.yt.setVolume(v)}catch(e){}}}
@@ -306,7 +306,7 @@ function stopDeck(d,reset){
 }
 function playDeck(d,when,at){
   ac();if(!d.track)return false;
-  if(d.kind==='yt'){if(!d.ytReady)return false;if(at!=null)d.yt.seekTo(at,true);d.yt.playVideo();d.playing=true;return true}
+  if(d.kind==='yt'){if(!d.ytReady)return false;d.stable=ctx.currentTime+0.6;try{d.yt.setPlaybackRate(d.rate)}catch(e){}if(at!=null)d.yt.seekTo(at,true);d.yt.playVideo();d.playing=true;return true}
   const b=d.track.buffer;if(!b)return false;
   if(d.src)stopDeck(d);
   let p=at!=null?at:d.startPos;if(p>=b.duration-0.05)p=0;
@@ -385,7 +385,7 @@ function ytCue(d,t){
     d.yt=new YT.Player(el,{width:'100%',height:'100%',videoId:t.vid,playerVars:{playsinline:1,rel:0,controls:0,disablekb:1},
       events:{onReady:()=>{d.ytReady=true;try{if(d.track)d.track.ytDur=d.yt.getDuration()||d.track.ytDur}catch(x){}d.lastVol=-1;applyMix(d);fin(true)},
         onStateChange:e=>{const tr=d.track;if(tr&&tr.kind==='yt'){try{const du=d.yt.getDuration();if(du&&(e.data===5||e.data===1||!tr.ytDur)&&Math.abs(du-(tr.ytDur||0))>1){tr.ytDur=du;renderDeck(d);renderQueue()}}catch(x){}try{const v=d.yt.getVideoData();if(v&&v.title&&tr.name!==v.title){tr.name=v.title;renderDeck(d);renderQueue()}}catch(x){}}
-          if(e.data===1||e.data===3)d.playing=true;else if(e.data===2||e.data===5)d.playing=false;else if(e.data===0&&d.playing){d.playing=false;onEnded(d)}},
+          if((e.data===2||e.data===3)&&ctx)d.stable=ctx.currentTime+0.6;if(e.data===1||e.data===3)d.playing=true;else if(e.data===2||e.data===5)d.playing=false;else if(e.data===0&&d.playing){d.playing=false;onEnded(d)}},
         onError:()=>{d.playing=false;if(d.track)d.track.status='err';renderQueue();fin(false)}}});
     setTimeout(()=>fin(d.ytReady),10000);
   });
@@ -410,7 +410,7 @@ function hype(t0,t1,beat,rollBeats){
 const ytBeat=60/128;
 const REW=2.4;const rewMode=from=>{const o=D[1-from.i];return S.style==='drop'&&(from.kind==='yt'||(o.track&&o.track.kind==='yt'))};
 function mixBeats(from){if(S.style==='cut')return 0;if(S.style==='drop'&&from.kind==='yt')return 12;return S.beats}
-function mixSecs(from){if(rewMode(from))return{b:from.kind==='file'&&from.track.bpm?60/(from.track.bpm*from.rate):ytBeat,len:REW};const b=from.kind==='file'&&from.track.bpm?60/(from.track.bpm*from.rate):S.style==='drop'?ytBeat:0.5;return{b,len:mixBeats(from)*b}}
+function mixSecs(from){const P=syncPlan(from);if(P)return{b:P.Bo,len:PRE+OVB*P.Bo,sync:true};if(rewMode(from))return{b:from.kind==='file'&&from.track.bpm?60/(from.track.bpm*from.rate):ytBeat,len:REW};const b=from.kind==='file'&&from.track.bpm?60/(from.track.bpm*from.rate):S.style==='drop'?ytBeat:0.5;return{b,len:mixBeats(from)*b}}
 function kick(t,g,acc){const o=ctx.createOscillator(),og=ctx.createGain();o.frequency.setValueAtTime(acc?160:130,t);o.frequency.exponentialRampToValueAtTime(46,t+0.09);og.gain.setValueAtTime(0.0001,t);og.gain.linearRampToValueAtTime(g,t+0.003);og.gain.exponentialRampToValueAtTime(0.001,t+(acc?0.5:0.3));o.connect(og);og.connect(master);o.start(t);o.stop(t+0.55);
   const c=ctx.createBufferSource();c.buffer=nzb;const cf=ctx.createBiquadFilter();cf.type=acc?'bandpass':'highpass';cf.frequency.value=acc?1300:3000;const cg=ctx.createGain();cg.gain.setValueAtTime(acc?g*0.55:g*0.25,t);cg.gain.exponentialRampToValueAtTime(0.001,t+(acc?0.16:0.03));c.connect(cf);cf.connect(cg);cg.connect(master);c.start(t,(t*0.37)%1.5,0.2)}
 function rewindFx(t1){
@@ -439,6 +439,157 @@ function djfx(t0,b,total,postB,postBars){
   const c=ctx.createBufferSource();c.buffer=nzb;const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=4500;const cg=ctx.createGain();cg.gain.setValueAtTime(0.3,t1);cg.gain.exponentialRampToValueAtTime(0.001,t1+1.8);c.connect(hp);hp.connect(cg);cg.connect(master);c.start(t1,0.2,1.9);
   if(postB)for(let bar=0;bar<postBars;bar++)for(const off of [0,2.5])kick(t1+(bar*4+off)*postB,0.7*(1-bar/(postBars+1)),true);
 }
+/* BEAT SYNC: after you allow it, the mixer listens to this tab's own sound to learn each YouTube song's beat.
+   Nothing is recorded or sent anywhere; it only keeps the last 30 seconds in memory to find the beat. */
+const GK='djmix.grid1';let G={};try{G=JSON.parse(localStorage.getItem(GK)||'{}')}catch(e){}
+const saveG=()=>{try{localStorage.setItem(GK,JSON.stringify(G))}catch(e){}};
+let cap=null;const CH=2048,PRE=3.5,OVB=16;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function syncOn(){
+  ac();let st;
+  try{st=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'browser'},audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,suppressLocalAudioPlayback:false},preferCurrentTab:true,selfBrowserSurface:'include',surfaceSwitching:'exclude',systemAudio:'exclude'})}
+  catch(e){toast('Beat sync needs you to press Share (or Allow) on the box your browser shows.');return false}
+  const at=st.getAudioTracks()[0];
+  if(!at){st.getTracks().forEach(t=>t.stop());toast('Pick this tab and keep "Also share tab audio" turned on.');return false}
+  st.getVideoTracks().forEach(t=>t.enabled=false);
+  capStart(ctx.createMediaStreamSource(new MediaStream([at])),st);at.onended=()=>syncOff();setTimeout(calib,300);
+  S.sync=true;save();renderSync();toast('Beat sync is on. It learns each song\'s beat while it plays.');return true;
+}
+function capStart(src,st){
+  const sp=ctx.createScriptProcessor(CH,2,1),z=ctx.createGain();z.gain.value=0;
+  const N=Math.ceil(30*ctx.sampleRate/CH);
+  cap={st,src,sp,z,sr:ctx.sampleRate,N,buf:new Float32Array(N*CH),tm:new Float64Array(N).fill(-1),w:0};
+  sp.onaudioprocess=e=>{if(!cap)return;const ib=e.inputBuffer,a=ib.getChannelData(0),b=ib.numberOfChannels>1?ib.getChannelData(1):a,s=cap.w%cap.N,o=s*CH;for(let i=0;i<CH;i++)cap.buf[o+i]=(a[i]+b[i])*0.5;cap.tm[s]=e.playbackTime;cap.w++};
+  src.connect(sp);sp.connect(z);z.connect(ctx.destination);
+}
+function syncOff(){if(cap){try{cap.sp.disconnect();if(cap.st)cap.src.disconnect()}catch(e){}if(cap.st)cap.st.getTracks().forEach(t=>t.stop());cap=null}renderSync()}
+function capWin(tA,tB){
+  if(!cap)return null;const bd=CH/cap.sr,k0=Math.max(0,cap.w-cap.N),ofs=[];
+  for(let k=k0;k<cap.w;k++)ofs.push(cap.tm[k%cap.N]-k*bd);ofs.sort((x,y)=>x-y);const base=ofs[ofs.length>>1];
+  const ka=Math.max(k0,Math.ceil((tA-base)/bd)),kb=Math.min(cap.w-1,Math.floor((tB-base)/bd)-1);
+  if((kb-ka+1)*bd<6)return null;
+  const data=new Float32Array((kb-ka+1)*CH);for(let k=ka;k<=kb;k++){const s=k%cap.N;data.set(cap.buf.subarray(s*CH,s*CH+CH),(k-ka)*CH)}
+  let e=0;for(let i=0;i<data.length;i+=16)e+=data[i]*data[i];if(e/(data.length/16)<1e-6)return null;
+  return{t0:base+ka*bd,data};
+}
+/* music time of a deck at audio-clock time t (YouTube reports its time very precisely) */
+const vAt=(d,t)=>d.kind==='yt'?(d.yt.getCurrentTime()||0)+(t-ctx.currentTime)*d.rate:posAt(d,t);
+function setYR(d,r){r=Math.round(Math.min(2,Math.max(0.25,r))*20)/20;if(Math.abs(r-d.rate)<1e-3)return;d.rate=r;d.stable=ctx.currentTime+0.6;try{d.yt.setPlaybackRate(r)}catch(e){}}
+function learn(d,key,tA,tB){
+  const w=capWin(tA,tB);if(!w)return false;
+  const r=analyze({sampleRate:cap.sr,length:w.data.length,numberOfChannels:1,getChannelData:()=>w.data});
+  if(!r.bpm)return false;
+  const now=ctx.currentTime,db=vAt(d,now)+(w.t0+r.offset-now)*d.rate;
+  addAnchor(key,r.bpm/d.rate,db);return true;
+}
+function addAnchor(key,bpm,db){
+  let g=G[key];
+  if(g){let b=bpm;for(const m of [2,0.5])if(Math.abs(b*m-g.bpm)<g.bpm*0.03)b*=m;
+    if(Math.abs(b-g.bpm)>g.bpm*0.03){g.miss=(g.miss||0)+1;if(g.miss<3){saveG();return}g=null}
+    else{bpm=b;g.miss=0}}
+  if(!g){G[key]={bpm,b0:db,a:[[0,db]],v:[1,0,0,0]};saveG();renderQueue();return}
+  const beat=60/g.bpm,kf=(db-g.b0)/beat,k=Math.round(kf);
+  if(Math.abs(kf-k)>0.22)return;
+  g.a=g.a.filter(x=>x[0]!==k);g.a.push([k,db]);if(g.a.length>16)g.a.shift();
+  g.v[((k%4)+4)%4]++;
+  if(g.a.length>=2){const n=g.a.length;let mk=0,mt=0;for(const[x,y]of g.a){mk+=x;mt+=y}mk/=n;mt/=n;let sxy=0,sxx=0;for(const[x,y]of g.a){sxy+=(x-mk)*(y-mt);sxx+=(x-mk)*(x-mk)}
+    if(sxx>0){const s=sxy/sxx;if(Math.abs(s-beat)<beat*0.02){g.bpm=60/s;g.b0=mt-s*mk}}}
+  saveG();
+}
+const gOf=t=>t&&t.kind==='yt'?G[t.vid]:null;
+const dnIdx=g=>{let m=0;for(let i=1;i<4;i++)if(g.v[i]>g.v[m])m=i;return m};
+const beatIdx=(d,t)=>{const g=gOf(d.track);return(vAt(d,t)-g.b0)*g.bpm/60};
+/* the next downbeat of a song (in its beat count) at or after beat position x */
+const nextDn=(g,x)=>{const dn=dnIdx(g);return Math.ceil((x-dn)/4-1e-6)*4+dn};
+/* keep a YouTube deck locked to where it should be (want = music time it should be at, as a function of clock time) */
+function pll(d,s,want,now,audible){
+  let st=-1;try{st=d.yt.getPlayerState()}catch(e){}
+  if(st!==1){s.locked=false;return}
+  const err=vAt(d,now)-want(now);s.err=err;
+  if(Math.abs(err)>0.3&&!audible){if(now-(s.lastSeek||0)>1.5){s.lastSeek=now;s.lastR=now;try{d.yt.seekTo(Math.max(0,want(now+0.45)),true)}catch(e){}}s.locked=false;return}
+  if(now-(s.lastR||0)<0.16)return;s.lastR=now;
+  const r=audible?s.ri-Math.max(-0.07,Math.min(0.07,err*3)):Math.min(1.6,Math.max(0.6,s.ri-err*1.2));
+  setYR(d,r);
+  if(Math.abs(err)<0.03)s.locked=true;else if(Math.abs(err)>0.12)s.locked=false;
+}
+/* can these two songs be beat-matched? */
+function syncPlan(from){
+  const to=D[1-from.i];if(from.kind!=='yt'||!to.track||to.track.kind!=='yt'||S.style==='cut')return null;
+  const go=gOf(from.track),gi=gOf(to.track);if(!go||!gi)return null;
+  const Bo=60/(go.bpm*from.rate);let best=null;
+  for(const m of [1,2,0.5]){const ri=(60/gi.bpm)/(Bo*m);if(ri>=0.8&&ri<=1.25&&(!best||Math.abs(ri-1)<Math.abs(best.ri-1)))best={m,ri}}
+  return best?{go,gi,Bo,...best}:null;
+}
+/* learn songs before the mix starts: each plays quietly for about 10 seconds around its main part */
+let scanP=null,scanning=false;
+function scanPlayer(){if(scanP)return scanP;scanP=new Promise(res=>{const h=document.createElement('div');h.style.cssText='position:fixed;left:-10000px;top:0;width:320px;height:180px';document.body.appendChild(h);const el=document.createElement('div');h.appendChild(el);
+  const p=new YT.Player(el,{width:320,height:180,playerVars:{playsinline:1,controls:0,disablekb:1,rel:0},events:{onReady:()=>res(p)}});setTimeout(()=>res(null),10000)});return scanP}
+async function scanTrack(t){
+  const p=await scanPlayer();if(!p)return false;const rg=region(t),at=Math.max(0,(rg.peak!=null?rg.peak:rg.a!=null?rg.a:30)-3);
+  const sd={kind:'yt',yt:p,rate:1};
+  try{p.setVolume(35);p.setPlaybackRate(1);p.loadVideoById({videoId:t.vid,startSeconds:at})}catch(e){return false}
+  const w0=performance.now();while(p.getPlayerState()!==1){if(performance.now()-w0>9000){try{p.stopVideo()}catch(e){}return false}await sleep(100)}
+  const st=ctx.currentTime+0.4;await sleep(10500);
+  let ok=false;try{ok=p.getPlayerState()===1&&learn(sd,t.vid,st,ctx.currentTime-0.1)}catch(e){}
+  try{p.pauseVideo()}catch(e){}return ok;
+}
+async function scanQueue(){
+  const list=Q.filter(t=>t.kind==='yt'&&!t.played&&!G[t.vid]).slice(0,6);if(!list.length)return;
+  if(!(await loadYT()))return;scanning=true;
+  for(let i=0;i<list.length;i++){$('#st').textContent=`Learning the beat of song ${i+1} of ${list.length} (about 10 seconds each, played quietly)…`;await scanTrack(list[i])}
+  scanning=false;renderQueue();
+}
+function renderSync(){const b=$('#sync');if(!b)return;const on=!!cap;b.setAttribute('aria-pressed',on);$('#syncs').textContent=on?'On':'Off'}
+/* HOUSE BEAT: a steady Afro-house groove locked to the playing song's own beat, that carries on through every switch */
+let gbus=null,gv={k:null,dk:null,last:-1};
+function capRaw(tA,tB){if(!cap)return null;const bd=CH/cap.sr,k0=Math.max(0,cap.w-cap.N),ofs=[];for(let k=k0;k<cap.w;k++)ofs.push(cap.tm[k%cap.N]-k*bd);ofs.sort((x,y)=>x-y);const base=ofs[ofs.length>>1];
+  const ka=Math.max(k0,Math.ceil((tA-base)/bd)),kb=Math.min(cap.w-1,Math.floor((tB-base)/bd)-1);if(kb<ka)return null;
+  const data=new Float32Array((kb-ka+1)*CH);for(let k=ka;k<=kb;k++){const s=k%cap.N;data.set(cap.buf.subarray(s*CH,s*CH+CH),(k-ka)*CH)}return{t0:base+ka*bd,data}}
+/* how late the tab's own sound reaches the listener, measured with 4 soft clicks */
+async function calib(){
+  if(!nzb){nzb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const c=nzb.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=Math.random()*2-1}
+  const t0=ctx.currentTime+0.3,ts=[0,0.33,0.66,0.99].map(x=>t0+x);
+  for(const t of ts){const s=ctx.createBufferSource();s.buffer=nzb;const g=ctx.createGain();g.gain.value=0.5;s.connect(g);g.connect(out);s.start(t,0,0.002)}
+  await sleep(1800);const r=capRaw(t0-0.05,t0+1.5);if(!r)return;
+  const L=[];for(const t of ts){const i0=Math.max(1,Math.floor((t-r.t0)*cap.sr));let pk=0,pi=-1;for(let i=i0;i<i0+cap.sr*0.35&&i<r.data.length;i++){const v=Math.abs(r.data[i]-r.data[i-1]);if(v>pk){pk=v;pi=i}}if(pi>0)L.push(r.t0+pi/cap.sr-t)}
+  L.sort((a,b)=>a-b);if(L.length===4&&L[3]-L[0]<0.012){S.lc=(L[1]+L[2])/2;save()}
+}
+const tone=(t,f0,f1,dec,g,type)=>{const o=ctx.createOscillator(),a=ctx.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+dec*0.6);a.gain.setValueAtTime(0.0001,t);a.gain.linearRampToValueAtTime(g,t+0.003);a.gain.exponentialRampToValueAtTime(0.0008,t+dec);o.connect(a);a.connect(gbus);o.start(t);o.stop(t+dec+0.05)};
+const noiz=(t,fq,typ,dec,g,q)=>{const s=ctx.createBufferSource();s.buffer=nzb;const f=ctx.createBiquadFilter();f.type=typ;f.frequency.value=fq;f.Q.value=q||0.7;const a=ctx.createGain();a.gain.setValueAtTime(g,t);a.gain.exponentialRampToValueAtTime(0.0008,t+dec);s.connect(f);f.connect(a);a.connect(gbus);s.start(t,(t*0.618)%1.4,dec+0.05)};
+/* one beat of the groove; k = beat number in the song, b = beat length in seconds */
+function grooveBeat(t,k,b){
+  const q=((k%4)+4)%4,s=b/4;
+  tone(t,150,48,0.32,0.95);                                   // four-on-the-floor kick
+  noiz(t+2*s,8000,'highpass',0.11,0.16);                      // open hat on the off-beat
+  noiz(t+s,9000,'highpass',0.03,0.05);noiz(t+3*s,9000,'highpass',0.03,0.06); // shaker
+  if(q===1||q===3){noiz(t,1500,'bandpass',0.14,0.32,1.2);noiz(t+0.012,1100,'bandpass',0.1,0.18,1.5)} // clap on 2 and 4
+  const conga={0:[3],1:[2],2:[1,3],3:[2]}[q]||[];for(const x of conga)tone(t+x*s,q===2&&x===1?260:190,q===2&&x===1?230:160,0.16,0.28,'triangle'); // afro percussion
+}
+/* which deck the groove follows, and that deck's beat grid as clock times */
+function grooveLead(){
+  if(T){if(T.style==='sync')return ctx.currentTime<T.sync.tDrop-0.02?T.from:T.to;return null}
+  const d=onAir();return d&&d.playing?d:null;
+}
+function gridOfDeck(d){
+  if(!d||!d.track)return null;const now=ctx.currentTime;
+  if(d.kind==='yt'){const g=gOf(d.track);if(!g||!d.ytReady)return null;let st=-1;try{st=d.yt.getPlayerState()}catch(e){}if(st!==1)return null;
+    const bm=60/g.bpm,v=vAt(d,now),lc=S.lc!=null?S.lc:0.13;return{b:bm/d.rate,beatAt:k=>now+(g.b0+k*bm-v)/d.rate-lc,kNow:(v-g.b0)/bm,dn:dnIdx(g)}}
+  if(d.track.bpm&&d.src){const bm=60/d.track.bpm,v=posAt(d,now);return{b:bm/d.rate,beatAt:k=>now+(d.track.offset+k*bm-v)/d.rate,kNow:(v-d.track.offset)/bm,dn:0}}
+  return null;
+}
+function grooveTick(){
+  if(!S.groove||!ctx)return;
+  if(!gbus){gbus=ctx.createGain();gbus.gain.value=0.42;gbus.connect(master)}
+  if(!nzb){nzb=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const c=nzb.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=Math.random()*2-1}
+  const d=grooveLead(),gr=gridOfDeck(d);if(!gr){gv.dk=null;return}
+  let mul=1;if(60/gr.b<92)mul=2;                              // slow songs get a double-time groove
+  const now=ctx.currentTime;
+  if(gv.dk!==d||gv.mul!==mul){gv.dk=d;gv.mul=mul;gv.k=Math.ceil(gr.kNow*mul+0.05)}
+  for(let n=0;n<8;n++){const t=gr.beatAt(gv.k/mul);if(t>now+0.2)break;
+    if(t>now+0.005&&t>gv.last+gr.b/mul*0.6){grooveBeat(t,gv.k-gr.dn*mul,gr.b/mul);gv.last=t}
+    gv.k++}
+}
+function renderGroove(){const b=$('#grv');if(!b)return;b.setAttribute('aria-pressed',!!S.groove);$('#grvs').textContent=S.groove?'On':'Off'}
 /* transitions */
 async function startMix(from){
   if(T)return;
@@ -446,6 +597,18 @@ async function startMix(from){
   if(!ready(to)){const ok=await prepNext(from);if(!ok||!ready(to)){toast(nextTrack(from)?'Getting the next song ready…':'Add another song to the queue to mix into.');return}}
   if(T||!from.playing)return;
   ac();const now=ctx.currentTime;let t0=now+0.08,dur,start=0;
+  const P=syncPlan(from);
+  if(P){
+    const boN=beatIdx(from,now),Dout=nextDn(P.go,boN+(PRE+OVB*P.Bo)/P.Bo),tDrop=now+(Dout-boN)*P.Bo;
+    const gi=P.gi,bi=60/gi.bpm,rg=region(to.track),pk=rg.peak!=null?rg.peak:rg.a!=null?rg.a:0;
+    let Din=nextDn(gi,(pk-gi.b0)/bi-2);while(gi.b0+Din*bi-(tDrop-now)*P.ri<0.5)Din+=4;
+    const vDropIn=gi.b0+Din*bi,sy={...P,Dout,Din,vDropIn,tDrop,lastR:0,locked:false};
+    sy.want=t=>vDropIn+((beatIdx(from,t)-Dout)/P.m)*bi;
+    T={from,to,t0:tDrop-OVB*P.Bo,dur:OVB*P.Bo,x0:X,x1:to.i,style:'sync',sync:sy,b:P.Bo};
+    from.glide=to.glide=false;from.yglide=to.yglide=false;from.ov=1;to.ov=0;to.rate=Math.round(P.ri*20)/20;
+    playDeck(to,now,Math.max(0,sy.want(now+0.4)));
+    T.fromPos0=posAt(from,T.t0);syncUI(to);renderQueue();return;
+  }
   const fb=from.track.bpm,tb=to.track.bpm;
   const beatsLen=mixBeats(from);
   if(from.kind==='file'&&to.kind==='file'&&fb&&tb){
@@ -461,8 +624,10 @@ async function startMix(from){
   const rew=rewMode(from);
   if(rew){dur=REW;t0=now+0.08;to.rate=1;
     if(from.kind==='file'&&fb){const beatF=60/fb,dropAt=posAt(from,t0+dur),nb=(dropAt-from.track.offset)/beatF,bar=Math.ceil(nb/4-1e-6)*4;t0+=(bar-nb)*beatF/from.rate}
-    const rg=region(to.track);start=rg.peak!=null?Math.max(0,rg.peak-dur):(rg.a!=null?rg.a:start);}
-  let T_b=0;T={from,to,t0,dur,x0:X,x1:to.i,style:S.style,fromLo:from.eq.lo,rew};
+    else if(gOf(from.track)){const g=gOf(from.track),Bo=60/(g.bpm*from.rate),x=beatIdx(from,t0+dur);t0+=(nextDn(g,x)-x)*Bo}
+    const rg=region(to.track);start=rg.peak!=null?Math.max(0,rg.peak-dur):(rg.a!=null?rg.a:start);
+    const gi=gOf(to.track);if(gi&&rg.peak!=null){const bi=60/gi.bpm;let Din=nextDn(gi,(rg.peak-gi.b0)/bi-2);const vD=gi.b0+Din*bi,tD=t0+dur;if(vD-(tD-now)>0.3){start=Math.max(0,vD-(tD-now)+0.4);var rwl={ri:1,lastR:0,want:t=>vD+(t-tD)}}}}
+  let T_b=0;T={from,to,t0,dur,x0:X,x1:to.i,style:S.style,fromLo:from.eq.lo,rew,rwl:rew&&typeof rwl!=='undefined'?rwl:null};
   from.glide=to.glide=false;
   if(S.style==='blend'||S.style==='filter'){to.eq.lo=-26;applyMix(to,true)}
   if(rew)rewindFx(t0+dur);
@@ -473,6 +638,12 @@ async function startMix(from){
   T.b=T_b;T.fromPos0=posAt(from,t0);syncUI(to);renderQueue();
 }
 function stepMix(now){
+  if(T.style==='sync'){const{from,to,sync:s}=T,p=Math.max(0,Math.min(1,(now-T.t0)/T.dur)),aud=now>=T.t0-0.05;
+    pll(to,s,s.want,now,aud&&s.locked);
+    to.ov=now<T.t0||!s.locked?0:0.75*Math.pow(p,1.6);from.ov=1-0.2*p;
+    applyMix(from);applyMix(to);syncUI(from);syncUI(to);$('#tp').style.width=(p*100)+'%';
+    if(now>=s.tDrop){s.errDrop=s.err;s.lockedDrop=s.locked;endMix(true)}return}
+  if(T.rwl&&T.to.kind==='yt')pll(T.to,T.rwl,T.rwl.want,now,now>=T.t0+T.dur-0.05);
   const p=Math.min(1,Math.max(0,(now-T.t0)/T.dur)),{from,to}=T;
   const s=T.style==='filter'?p*p*(3-2*p):T.style==='cut'||T.style==='drop'?(p>=1?1:0):p;
   X=T.x0+(T.x1-T.x0)*s;
@@ -487,9 +658,11 @@ function stepMix(now){
   if(p>=1)endMix(true);
 }
 function endMix(done){
-  const{from,to}=T;if(done)(window.__djlog=window.__djlog||[]).push({from:from.track&&from.track.name,to:to.track&&to.track.name,fromPos0:T.fromPos0,toDrop:to.kind==='file'?posAt(to,T.t0+T.dur):null,b:T.b,t0:T.t0,dur:T.dur,style:T.style});T=null;from.gate=to.gate=null;$('#tp').style.width='0';if(from.n){const e=from.n.echo.gain;e.cancelScheduledValues(ctx.currentTime);e.setTargetAtTime(0,ctx.currentTime+0.02,0.01)}
+  const{from,to}=T;if(done)(window.__djlog=window.__djlog||[]).push({from:from.track&&from.track.name,to:to.track&&to.track.name,fromPos0:T.fromPos0,toDrop:to.kind==='file'?posAt(to,T.t0+T.dur):null,b:T.b,t0:T.t0,dur:T.dur,style:T.style,err:T.sync?T.sync.errDrop:T.rwl?T.rwl.err:null,locked:T.sync?T.sync.lockedDrop:T.rwl?T.rwl.locked:null,rate:to.rate});
+  const keepR=T.sync?Math.round(T.sync.ri*20)/20:T.rwl?1:null;from.ov=to.ov=null;T=null;from.gate=to.gate=null;$('#tp').style.width='0';if(from.n){const e=from.n.echo.gain;e.cancelScheduledValues(ctx.currentTime);e.setTargetAtTime(0,ctx.currentTime+0.02,0.01)}
   if(done){X=to.i;stopDeck(from,true);if(from.track)from.track.played=true;from.eq={hi:0,mid:0,lo:0};from.filt=0;
-    if(S.glide&&to.kind==='file'&&Math.abs(to.rate-1)>0.001)to.glide=true;}
+    if(S.glide&&to.kind==='file'&&Math.abs(to.rate-1)>0.001)to.glide=true;
+    if(to.kind==='yt'){if(keepR!=null)setYR(to,keepR);to.stable=ctx.currentTime+0.6;to.yglideAt=ctx.currentTime+6;to.yglide=S.glide&&Math.abs(to.rate-1)>0.01}}
   else{from.filt=0;from.eq.lo=0}
   to.eq.lo=0;applyMix(from);applyMix(to);syncUI(from);syncUI(to);$('#xf').value=X;
   renderDeck(from);renderDeck(to);renderQueue();
@@ -509,6 +682,10 @@ function tick(){
   if(!ctx)return;
   const now=ctx.currentTime,dt=Math.min(0.5,now-lastTick);lastTick=now;
   if(T)stepMix(now);
+  grooveTick();
+  for(const d of D)if(d.kind==='yt'&&d.playing&&d.ytReady&&!T){
+    if(d.yglide&&now>=d.yglideAt){const g=gOf(d.track);d.yglideAt=now+(g?16*60/(g.bpm*d.rate):6);setYR(d,d.rate+Math.sign(1-d.rate)*0.05);if(Math.abs(d.rate-1)<0.01){d.yglide=false}}
+    if(cap&&!scanning&&!(D[1-d.i].playing&&xg(D[1-d.i])>0.02)){if(d.stable==null)d.stable=now;if(now-(d.learnAt||0)>6&&now-d.stable>9){d.learnAt=now;try{if(d.yt.getPlayerState()===1&&learn(d,d.track.vid,Math.max(d.stable,now-14),now-0.15))renderQueue()}catch(e){}}}}
   for(const d of D)if(d.glide&&d.playing&&d.kind==='file'){const st=0.0012*dt;if(Math.abs(1-d.rate)<=st){setRate(d,1);d.glide=false}else setRate(d,d.rate+Math.sign(1-d.rate)*st);syncUI(d)}
   const cur=onAir();
   if(cur&&!T&&cur.track){
@@ -570,7 +747,7 @@ function renderQueue(){
     const dk=D.find(d=>d.track===t),on=dk&&dk.playing;
     const st=t.status==='err'?'Couldn\'t play this one':t.status==='loading'?'Getting it ready…':on?`Playing on deck ${'AB'[dk.i]}`:t===nx?'Up next'+(dk?` · loaded on deck ${'AB'[dk.i]}`:''):t.played?'Played':dk?`Loaded on deck ${'AB'[dk.i]}`:'';
     const rg=region(t),pt=rg.a!=null||rg.b!=null?`${rg.replayed?'Main part (most replayed)':rg.marked?'Main part (from fans)':rg.guess?'Main part (guess)':rg.auto?'Best part':'Part'} ${fmt(rg.a||0)}–${rg.b!=null?fmt(rg.b):'end'}`:'';
-    const meta=[t.kind==='yt'?'YouTube':t.kind==='demo'?'Sample song':'Music file',t.bpm?t.bpm+' BPM':'',pt,st].filter(Boolean).join(' · ');
+    const meta=[t.kind==='yt'?'YouTube':t.kind==='demo'?'Sample song':'Music file',t.bpm?t.bpm+' BPM':gOf(t)?'beat '+Math.round(gOf(t).bpm)+' BPM':'',pt,st].filter(Boolean).join(' · ');
     const cls=t.status==='err'?'err':on?'on':t===nx?'next':t.played?'played':'';
     return`<li class="qi ${cls}" data-id="${t.id}"><span class="n">${i+1}</span><div><b>${esc(t.name)}</b><small>${esc(meta)}</small></div><div class="qb"><button data-a="up" aria-label="Move up">↑</button><button data-a="dn" aria-label="Move down">↓</button><button data-a="part" aria-label="Choose which part plays" title="Choose which part plays">✂</button><button data-a="0" class="la" aria-label="Load on deck A">A</button><button data-a="1" class="lb" aria-label="Load on deck B">B</button><button data-a="rm" aria-label="Remove">✕</button></div></li>`}).join('');
 }
@@ -628,7 +805,7 @@ for(const d of D){
   $('.mi',u.r).onclick=()=>mark('cutIn');$('.mo',u.r).onclick=()=>mark('cutOut');
   u.tempo.oninput=()=>{setRate(d,1+u.tempo.value/100);d.glide=false;syncUI(d);renderDeck(d)};
   u.tempo.ondblclick=()=>{setRate(d,1);syncUI(d)};
-  u.wave.onclick=e=>{if(!d.track||T&&(T.from===d||T.to===d))return;const du=durOf(d);if(!du)return;const p=(e.offsetX/u.wave.clientWidth)*du;if(d.kind==='yt'){d.yt.seekTo(p,true);return}if(d.playing)playDeck(d,0,p);else d.startPos=p};
+  u.wave.onclick=e=>{if(!d.track||T&&(T.from===d||T.to===d))return;const du=durOf(d);if(!du)return;const p=(e.offsetX/u.wave.clientWidth)*du;if(d.kind==='yt'){d.yt.seekTo(p,true);d.stable=ctx?ctx.currentTime+0.6:0;return}if(d.playing)playDeck(d,0,p);else d.startPos=p};
   for(const s of u.sl){const k=s.dataset.k;s.oninput=()=>{ac();const v=+s.value;if(k==='filt')d.filt=Math.abs(v)<0.04?0:v;else if(k==='vol')d.vol=v;else d.eq[k]=v;applyMix(d)};s.ondblclick=()=>{s.value=k==='vol'?0.9:0;s.oninput()}}
 }
 $('#xf').oninput=e=>{ac();if(T)endMix(false);X=+e.target.value;applyMix(D[0]);applyMix(D[1])};
@@ -638,8 +815,11 @@ $('#go').onclick=async()=>{
   ac();const c=onAir();
   if(c){if(T)endMix(false);paused=D.filter(d=>d.playing);paused.forEach(d=>stopDeck(d));renderQueue();return}
   if(paused.length){paused.forEach(d=>playDeck(d));paused=[];renderQueue();return}
+  if(cap&&!scanning){$('#go').disabled=true;try{await scanQueue()}finally{$('#go').disabled=false}}
   const d=D[X<0.5?0:1];togglePlay(d);
 };
+$('#grv').onclick=()=>{S.groove=!S.groove;save();renderGroove();toast(S.groove?'House beat on. It plays under any song whose beat is known (turn on Beat sync for YouTube songs).':'House beat off.')};renderGroove();
+$('#sync').onclick=async()=>{if(cap){syncOff();S.sync=false;save();toast('Beat sync off. Songs it already learned stay remembered.');return}await syncOn()};
 $('#ql').onclick=async e=>{
   const b=e.target.closest('button'),li=e.target.closest('li[data-id]');if(!b||!li)return;
   const i=Q.findIndex(t=>t.id==li.dataset.id),t=Q[i],a=b.dataset.a;
@@ -676,7 +856,7 @@ const bst=$('#best');bst.checked=S.best;bst.onchange=()=>{S.best=bst.checked;if(
 for(const r of document.querySelectorAll('input[name=blen]')){r.checked=+r.value===S.bestLen;r.onchange=()=>{S.bestLen=+r.value;save();D.forEach(renderDeck);renderQueue()}}
 for(const r of document.querySelectorAll('input[name=len]')){r.checked=+r.value===S.beats;r.onchange=()=>{S.beats=+r.value;save()}}
 if(S.bang)Object.assign(S,{style:'drop',best:true});setCtl();D.forEach(renderDeck);renderQueue();requestAnimationFrame(frame);
-window.__dj={D,Q,S,get master(){return master},get out(){return out},get X(){return X},get T(){return T}};
+window.__dj={D,Q,S,G,syncOn,learn,capTest(){ac();capStart(out,null);renderSync()},get cap(){return cap},get ctx(){return ctx},get master(){return master},get out(){return out},get X(){return X},get T(){return T}};
 }
 </script>
 </body>
