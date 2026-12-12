@@ -143,8 +143,8 @@ const fmt=s=>{if(!isFinite(s)||s<0)s=0;const m=Math.floor(s/60),x=Math.floor(s%6
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ctx=null,master=null,out=null,X=0,T=null,uid=0,lastTick=0;
 const S={auto:true,style:'drop',beats:32,glide:true,best:true,bestLen:60,bang:true};
-try{Object.assign(S,JSON.parse(localStorage.getItem('djmix.v3')||'{}'))}catch(e){}
-const save=()=>{try{localStorage.setItem('djmix.v3',JSON.stringify(S))}catch(e){}};
+try{Object.assign(S,JSON.parse(localStorage.getItem('djmix.v4')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('djmix.v4',JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3800)};
 
 /*ANALYZE*/
@@ -446,7 +446,7 @@ async function startMix(from){
     t0+=(bar-nb)*beatF/from.rate;dur=Math.max(0.06,(far?Math.min(4,beatsLen):beatsLen)*beatF/from.rate);
     const bt=60/tb,rg=region(to.track),ra=S.style==='drop'&&rg.peak!=null?rg.peak-dur*r:rg.a;if(S.style==='drop'&&rg.peak==null)start=null;start=ra!=null?to.track.offset+Math.max(0,Math.round((ra-to.track.offset)/bt))*bt:S.style==='drop'?to.track.offset+Math.max(0,Math.floor((to.track.lead-to.track.offset)/bt))*bt:to.track.offset+Math.max(0,Math.floor((to.track.lead-to.track.offset)/bt))*bt;
   }else{
-    dur=Math.max(0.3,mixSecs(from).len);const rg=region(to.track),ra=S.style==='drop'&&rg.peak!=null?Math.max(0,rg.peak-dur):rg.a;start=ra!=null?ra:to.kind==='file'&&to.track.lead?Math.max(0,to.track.lead-0.05):0;
+    dur=Math.max(0.3,mixSecs(from).len);const rg=region(to.track),ra=rg.peak!=null?Math.max(0,rg.peak-dur):rg.a;start=ra!=null?ra:to.kind==='file'&&to.track.lead?Math.max(0,to.track.lead-0.05):0;
   }
   const rew=rewMode(from);
   if(rew){dur=REW;t0=now+0.08;to.rate=1;
@@ -658,14 +658,14 @@ addEventListener('dragleave',e=>{if(!e.relatedTarget)document.documentElement.cl
 addEventListener('drop',e=>{e.preventDefault();document.documentElement.classList.remove('dropping');if(e.dataTransfer.files.length)addFiles(e.dataTransfer.files)});
 const auto=$('#auto'),gl=$('#glide');auto.checked=S.auto;gl.checked=S.glide;
 auto.onchange=()=>{S.auto=auto.checked;save()};gl.onchange=()=>{S.glide=gl.checked;save()};
-for(const r of document.querySelectorAll('input[name=sty]')){r.checked=r.value===S.style;r.onchange=()=>{S.style=r.value;save()}}
+for(const r of document.querySelectorAll('input[name=sty]')){r.checked=r.value===S.style;r.onchange=()=>{S.style=r.value;if(S.style!=='drop'){S.bang=false;setCtl()}save()}}
 const bang=$('#bang');
 function setCtl(){for(const r of document.querySelectorAll('input[name=sty]'))r.checked=r.value===S.style;for(const r of document.querySelectorAll('input[name=len]'))r.checked=+r.value===S.beats;for(const r of document.querySelectorAll('input[name=blen]'))r.checked=+r.value===S.bestLen;$('#best').checked=S.best;$('#auto').checked=S.auto;bang.setAttribute('aria-pressed',S.bang);$('#bangs').textContent=S.bang?'On':'Off'}
 bang.onclick=()=>{S.bang=!S.bang;if(S.bang){S.prev={style:S.style,best:S.best,beats:S.beats};Object.assign(S,{best:true,style:'drop',beats:32,auto:true})}else if(S.prev){Object.assign(S,S.prev)}else Object.assign(S,{best:false,style:'blend'});save();setCtl();D.forEach(renderDeck);renderQueue();toast(S.bang?'Bangers mode on: every song jumps to its main part and drops in like a DJ.':'Bangers mode off.')};
 const bst=$('#best');bst.checked=S.best;bst.onchange=()=>{S.best=bst.checked;if(!S.best){S.bang=false;setCtl()}save();D.forEach(renderDeck);renderQueue()};
 for(const r of document.querySelectorAll('input[name=blen]')){r.checked=+r.value===S.bestLen;r.onchange=()=>{S.bestLen=+r.value;save();D.forEach(renderDeck);renderQueue()}}
 for(const r of document.querySelectorAll('input[name=len]')){r.checked=+r.value===S.beats;r.onchange=()=>{S.beats=+r.value;save()}}
-setCtl();D.forEach(renderDeck);renderQueue();requestAnimationFrame(frame);
+if(S.bang)Object.assign(S,{style:'drop',best:true});setCtl();D.forEach(renderDeck);renderQueue();requestAnimationFrame(frame);
 window.__dj={D,Q,S,get master(){return master},get out(){return out},get X(){return X},get T(){return T}};
 }
 </script>
